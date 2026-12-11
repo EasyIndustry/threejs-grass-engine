@@ -1,0 +1,17 @@
+{
+  "name": "threejs-grass-engine",
+  "version": "0.1.0",
+  "description": "Césped paramétrico como datos: briznas sembradas dentro de cualquier forma (polígono con agujeros, huella de mallas, zona pintada con densidad), con matas, parches secos, semilla reproducible y celdas para LOD. Núcleo puro (sin three ni DOM) y un adaptador three con InstancedMesh por celda y MeshStandardMaterial con viento por onBeforeCompile (el path tracer lo ve quieto).",
+  "type": "module",
+  "license": "MIT",
+  "author": "EasyIndustry",
+  "exports": {
+    ".": "./src/index.js",
+    "./three": "./adapters/three.js"
+  },
+  "files": ["src", "adapters", "examples", "LICENSE", "README.md"],
+  "scripts": { "test": "node --test" },
+  "peerDependencies": { "three": ">=0.160.0" },
+  "peerDependenciesMeta": { "three": { "optional": true } },
+  "engines": { "node": ">=20" }
+}

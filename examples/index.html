@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>threejs-grass-engine</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; font: 12px system-ui, sans-serif; }
+    #panel { position: fixed; top: 8px; right: 8px; width: 270px; max-height: calc(100% - 16px); overflow: auto; background: #fffd; padding: 8px 10px; border-radius: 6px; }
+    #panel label { display: grid; grid-template-columns: 96px 1fr 44px; align-items: center; gap: 4px; margin: 2px 0; }
+    #panel input[type=range] { width: 100%; }
+    #panel h4 { margin: 8px 0 2px; }
+    #info { position: fixed; top: 8px; left: 8px; background: #fffd; padding: 6px 10px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+  </style>
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <div id="info"></div>
+  <div id="panel"></div>
+  <script type="module">
+    // Ejemplo con three pelado (cm, Y arriba): un jardín de 10 × 10 m (o ?size=22 para ~500 m²) con
+    // un sendero que lo cruza (agujero del polígono), y al costado tres piezas de un "modelo" que
+    // comparten el material 'jardin' (una en el piso, una elevada, una en pendiente): se siembran
+    // todas juntas con { root, material: 'jardin' }. Pasar el mouse por el pasto lo aplasta.
+    // En la consola: pasto, piezas, bench(frames), vista('baja' | 'arriba' | 'lejos').
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { createGrass } from '../adapters/three.js';
+
+    const q = new URLSearchParams(location.search);
+    const L = (+q.get('size') || 10) * 100; // lado del jardín en cm
+    const densidad = +q.get('density') || 2000;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    document.body.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#a9c8e8');
+    scene.fog = new THREE.Fog('#a9c8e8', L * 2, L * 6);
+    const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 5, 50000);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    const vistas = {
+      baja: () => { camera.position.set(-L * 0.45, 170, L * 0.55); controls.target.set(L * 0.1, 20, -L * 0.1); },
+      arriba: () => { camera.position.set(L * 0.9, L * 0.8, L * 1.1); controls.target.set(L * 0.1, 0, 0); },
+      lejos: () => { camera.position.set(-L * 1.4, L * 0.35, L * 1.6); controls.target.set(0, 0, 0); },
+    };
+    window.vista = (v) => { vistas[v](); controls.update(); };
+    vistas.baja();
+
+    const sol = new THREE.DirectionalLight('#fff1d8', 3.2); sol.position.set(L * 0.6, L * 1.1, L * 0.35); sol.castShadow = true;
+    sol.shadow.mapSize.set(4096, 4096); sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.5;
+    const ext = L * 0.85 + 500; Object.assign(sol.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 10, far: L * 4 });
+    sol.target.position.set(L * 0.1, 0, 0);
+    scene.add(sol, sol.target, new THREE.HemisphereLight('#dfeeff', '#5d5140', 1.1));
+
+    // el suelo: tierra, y el sendero de lajas (la misma forma que el agujero del pasto)
+    const suelo = new THREE.Mesh(new THREE.PlaneGeometry(L * 4, L * 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#5b4a35', roughness: 1 }));
+    suelo.receiveShadow = true; scene.add(suelo);
+    const medio = (x) => Math.sin((x / L) * Math.PI * 1.6) * L * 0.18; // el centro del sendero
+    const borde = [[-L / 2, -L / 2], [L / 2, -L / 2], [L / 2, L / 2], [-L / 2, L / 2]];
+    const sendero = [];
+    for (let x = -L / 2 - 60; x <= L / 2 + 60; x += 25) sendero.push([x, medio(x) - 55]);
+    for (let x = L / 2 + 60; x >= -L / 2 - 60; x -= 25) sendero.push([x, medio(x) + 55]);
+    const lajas = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(sendero.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: '#b9ab94', roughness: 0.9, side: THREE.DoubleSide }));
+    lajas.position.y = 0.5; lajas.receiveShadow = true; scene.add(lajas);
+
+    // "el modelo": tres piezas con el material 'jardin' a distintas alturas, una en pendiente
+    const jardin = new THREE.MeshStandardMaterial({ name: 'jardin', color: '#3f5f2a', roughness: 1 });
+    const piezas = new THREE.Group(); piezas.name = 'modelo';
+    const x0 = L / 2 + 120;
+    const p1 = new THREE.Mesh(new THREE.BoxGeometry(250, 4, 300), jardin); p1.position.set(x0 + 125, 2, -250);
+    const p2 = new THREE.Mesh(new THREE.BoxGeometry(200, 60, 200), jardin); p2.position.set(x0 + 110, 30, 150);
+    const p3 = new THREE.Mesh(new THREE.BoxGeometry(260, 4, 220), jardin); p3.position.set(x0 + 400, 55, -40); p3.rotation.z = THREE.MathUtils.degToRad(25);
+    const ladrillo = new THREE.Mesh(new THREE.BoxGeometry(20, 60, 200), new THREE.MeshStandardMaterial({ color: '#9a5a3c' })); ladrillo.position.set(x0 - 10, 30, 150);
+    for (const m of [p1, p2, p3, ladrillo]) { m.castShadow = m.receiveShadow = true; piezas.add(m); }
+    scene.add(piezas);
+
+    const params = { density: densidad, height: 14, heightVariation: 0.35, width: 0.6, bend: 0.35, clumping: 0.45, clumpSize: 14, dryness: 0.15, drynessScale: 160, noiseScale: 120, seed: 1, maxBlades: 2_000_000, colorBase: '#24401a', colorTip: '#86b04a', colorDry: '#c2a86a' };
+    let t0 = performance.now();
+    const pasto = createGrass({ THREE, polygon: borde, holes: [sendero], level: 0, ...params });
+    const genJardin = performance.now() - t0;
+    t0 = performance.now();
+    const pastoPiezas = createGrass({ THREE, root: piezas, material: 'jardin', ...params, maxBlades: 500_000 });
+    const genPiezas = performance.now() - t0;
+    scene.add(pasto.group, pastoPiezas.group);
+    window.pasto = pasto; window.piezas = pastoPiezas;
+    const todos = [pasto, pastoPiezas];
+    console.log(`generación: jardín ${genJardin.toFixed(0)} ms (núcleo ${pasto.stats.generationMs.toFixed(0)} + mallas ${pasto.stats.buildMs.toFixed(0)}), piezas ${genPiezas.toFixed(0)} ms`);
+
+    // ---- panel
+    const panel = document.getElementById('panel');
+    const titulo = (t) => panel.insertAdjacentHTML('beforeend', `<h4>${t}</h4>`);
+    function slider(nombre, min, max, paso, valor, alCambiar) {
+      const l = document.createElement('label');
+      l.innerHTML = `<span>${nombre}</span><input type="range" min="${min}" max="${max}" step="${paso}" value="${valor}"><output>${valor}</output>`;
+      const i = l.querySelector('input'), o = l.querySelector('output');
+      i.addEventListener('input', () => { o.textContent = i.value; alCambiar(+i.value, false); });
+      i.addEventListener('change', () => alCambiar(+i.value, true));
+      panel.appendChild(l);
+    }
+    function color(nombre, valor, alCambiar) {
+      const l = document.createElement('label');
+      l.innerHTML = `<span>${nombre}</span><input type="color" value="${valor}"><span></span>`;
+      l.querySelector('input').addEventListener('input', (e) => alCambiar(e.target.value));
+      panel.appendChild(l);
+    }
+    const resembrar = (k) => (v, fin) => { if (fin) for (const p of todos) p.set({ [k]: v }); };
+    titulo('Pasto (al soltar vuelve a sembrar)');
+    slider('densidad /m²', 100, 6000, 100, params.density, resembrar('density'));
+    slider('alto cm', 2, 60, 1, params.height, resembrar('height'));
+    slider('variación', 0, 1, 0.05, params.heightVariation, resembrar('heightVariation'));
+    slider('ancho cm', 0.2, 3, 0.1, params.width, resembrar('width'));
+    slider('curvatura', 0, 1, 0.05, params.bend, resembrar('bend'));
+    slider('matas', 0, 1, 0.05, params.clumping, resembrar('clumping'));
+    slider('tamaño matas', 4, 60, 1, params.clumpSize, resembrar('clumpSize'));
+    slider('seco', 0, 1, 0.05, params.dryness, resembrar('dryness'));
+    slider('parches cm', 30, 600, 10, params.drynessScale, resembrar('drynessScale'));
+    slider('manchas cm', 30, 600, 10, params.noiseScale, resembrar('noiseScale'));
+    slider('semilla', 1, 50, 1, params.seed, resembrar('seed'));
+    slider('tope (miles)', 50, 4000, 50, params.maxBlades / 1000, (v, fin) => { if (fin) pasto.set({ maxBlades: v * 1000 }); });
+    titulo('Colores');
+    color('base', params.colorBase, (v) => todos.forEach((p) => p.set({ colorBase: v })));
+    color('punta', params.colorTip, (v) => todos.forEach((p) => p.set({ colorTip: v })));
+    color('seco', params.colorDry, (v) => todos.forEach((p) => p.set({ colorDry: v })));
+    titulo('Viento');
+    const w = pasto.wind();
+    slider('fuerza', 0, 1.5, 0.05, w.strength, (v) => todos.forEach((p) => p.wind({ strength: v })));
+    slider('velocidad m/s', 0, 8, 0.1, w.speed, (v) => todos.forEach((p) => p.wind({ speed: v })));
+    slider('dirección °', 0, 360, 5, 0, (v) => todos.forEach((p) => p.wind({ direction: v })));
+    titulo('LOD y sombras');
+    slider('cerca cm', 200, 4000, 100, pasto.lod.near, (v) => todos.forEach((p) => p.set({ lod: { near: v } })));
+    slider('medio cm', 500, 8000, 100, pasto.lod.mid, (v) => todos.forEach((p) => p.set({ lod: { mid: v } })));
+    slider('lejos cm', 1000, 20000, 500, pasto.lod.far, (v) => todos.forEach((p) => p.set({ lod: { far: v } })));
+    slider('sombra hasta', 0, 8000, 100, pasto.lod.shadowDistance, (v) => todos.forEach((p) => p.set({ lod: { shadowDistance: v } })));
+    slider('proyecta sombra', 0, 1, 1, 1, (v) => todos.forEach((p) => p.set({ castShadow: !!v })));
+
+    // aplastar: donde está el mouse sobre el suelo
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), piso = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), punto = new THREE.Vector3();
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+      if (ray.ray.intersectPlane(piso, punto)) pasto.trample(punto, 45);
+    });
+    renderer.domElement.addEventListener('pointerleave', () => pasto.trample(null));
+
+    // ---- medición: GPU con timer query si está, si no gl.finish
+    const gl = renderer.getContext(), tq = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    window.bench = async (frames = 120) => {
+      const gpu = [], cpu = [];
+      for (let i = 0; i < frames; i++) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const a = performance.now();
+        let qq = null;
+        if (tq) { qq = gl.createQuery(); gl.beginQuery(tq.TIME_ELAPSED_EXT, qq); }
+        for (const p of todos) p.update(1 / 60, camera);
+        renderer.render(scene, camera);
+        if (qq) gl.endQuery(tq.TIME_ELAPSED_EXT); else gl.finish();
+        cpu.push(performance.now() - a);
+        if (qq) { const leer = () => new Promise((r) => { const f = () => (gl.getQueryParameter(qq, gl.QUERY_RESULT_AVAILABLE) ? r(gl.getQueryParameter(qq, gl.QUERY_RESULT) / 1e6) : setTimeout(f, 1)); f(); }); gpu.push(await leer()); gl.deleteQuery(qq); }
+      }
+      const med = (a) => { const s = [...a].sort((x, y) => x - y); return +s[Math.floor(s.length / 2)].toFixed(2); };
+      return { frames, gpuMs: gpu.length ? med(gpu) : null, cpuMs: med(cpu), metodo: tq ? 'timer query' : 'gl.finish', blades: pasto.stats.blades + pastoPiezas.stats.blades, drawn: pasto.stats.drawnBlades + pastoPiezas.stats.drawnBlades, triangles: renderer.info.render.triangles, calls: renderer.info.render.calls, size: [renderer.domElement.width, renderer.domElement.height] };
+    };
+    window.pausa = false;
+
+    const info = document.getElementById('info');
+    let antes = performance.now(), cuadros = 0, fps = 0, ultimoFps = antes;
+    renderer.setAnimationLoop((ahora) => {
+      if (window.pausa) return;
+      const dt = Math.min(0.05, (ahora - antes) / 1000); antes = ahora;
+      for (const p of todos) p.update(dt, camera);
+      controls.update(); renderer.render(scene, camera);
+      cuadros++;
+      if (ahora - ultimoFps > 500) {
+        fps = (cuadros * 1000) / (ahora - ultimoFps); cuadros = 0; ultimoFps = ahora;
+        const s = pasto.stats, s2 = pastoPiezas.stats;
+        info.innerHTML = `jardín ${(L / 100).toFixed(0)} × ${(L / 100).toFixed(0)} m · ${s.area.toFixed(0)} m² a ${s.density.toFixed(0)}/m²${s.limited ? ' (tope)' : ''}<br>` +
+          `briznas ${(s.blades + s2.blades).toLocaleString('es-AR')} · dibujadas ${(s.drawnBlades + s2.drawnBlades).toLocaleString('es-AR')}<br>` +
+          `celdas ${s.visibleCells}/${s.cells} · triángulos ${renderer.info.render.triangles.toLocaleString('es-AR')}<br>` +
+          `generación ${(s.generationMs + s.buildMs).toFixed(0)} ms · <b>${fps.toFixed(0)} fps</b>`;
+      }
+    });
+    addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+  </script>
+</body>
+</html>

@@ -38,7 +38,7 @@
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     document.body.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
@@ -61,7 +61,7 @@
     scene.add(sol, sol.target, new THREE.HemisphereLight('#dfeeff', '#5d5140', 1.1));
 
     // el suelo: tierra, y el sendero de lajas (la misma forma que el agujero del pasto)
-    const suelo = new THREE.Mesh(new THREE.PlaneGeometry(L * 4, L * 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#5b4a35', roughness: 1 }));
+    const suelo = new THREE.Mesh(new THREE.PlaneGeometry(L * 4, L * 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3d4527', roughness: 1 }));
     suelo.receiveShadow = true; scene.add(suelo);
     const medio = (x) => Math.sin((x / L) * Math.PI * 1.6) * L * 0.18; // el centro del sendero
     const borde = [[-L / 2, -L / 2], [L / 2, -L / 2], [L / 2, L / 2], [-L / 2, L / 2]];
@@ -83,7 +83,7 @@
     for (const m of [p1, p2, p3, ladrillo]) { m.castShadow = m.receiveShadow = true; piezas.add(m); }
     scene.add(piezas);
 
-    const params = { density: densidad, height: 14, heightVariation: 0.35, width: 0.6, bend: 0.35, clumping: 0.45, clumpSize: 14, dryness: 0.15, drynessScale: 160, noiseScale: 120, seed: 1, maxBlades: 2_000_000, colorBase: '#24401a', colorTip: '#86b04a', colorDry: '#c2a86a' };
+    const params = { density: densidad, height: 14, heightVariation: 0.35, width: 0.6, bend: 0.35, clumping: 0.35, clumpSize: 14, dryness: 0.15, drynessScale: 160, noiseScale: 120, seed: 1, maxBlades: 2_000_000, colorBase: '#24401a', colorTip: '#86b04a', colorDry: '#c2a86a' };
     let t0 = performance.now();
     const pasto = createGrass({ THREE, polygon: borde, holes: [sendero], level: 0, ...params });
     const genJardin = performance.now() - t0;
@@ -91,7 +91,7 @@
     const pastoPiezas = createGrass({ THREE, root: piezas, material: 'jardin', ...params, maxBlades: 500_000 });
     const genPiezas = performance.now() - t0;
     scene.add(pasto.group, pastoPiezas.group);
-    window.pasto = pasto; window.piezas = pastoPiezas;
+    Object.assign(window, { pasto, piezas: pastoPiezas, camera, controls, renderer, scene });
     const todos = [pasto, pastoPiezas];
     console.log(`generación: jardín ${genJardin.toFixed(0)} ms (núcleo ${pasto.stats.generationMs.toFixed(0)} + mallas ${pasto.stats.buildMs.toFixed(0)}), piezas ${genPiezas.toFixed(0)} ms`);
 

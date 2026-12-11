@@ -15,7 +15,7 @@ export const DEFAULTS = Object.freeze({
   heightVariation: 0.35, // 0..1: cuánto cambia el alto (manchas por ruido + azar por brizna)
   width: 0.6,           // ancho en la base (cm)
   bend: 0.35,           // 0..1: curvatura/inclinación (0 derecha, 1 muy doblada)
-  clumping: 0.45,       // 0..1: cuánto se juntan en matas
+  clumping: 0.35,       // 0..1: cuánto se juntan en matas
   clumpSize: 14,        // distancia típica entre matas (cm)
   dryness: 0.15,        // 0..1: cuánta superficie con parches secos
   drynessScale: 160,    // tamaño de los parches secos (cm)

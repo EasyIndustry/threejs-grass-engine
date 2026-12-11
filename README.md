@@ -111,7 +111,8 @@ motor.scene.add(pasto.group);
 | idem con LOD largo (near 20 m) | 1,9 M | 1,5 M | 15 M | 8,7 | |
 
 Sombras del sol incluidas (mapa 4096²). Memoria: 64 B por brizna de `instanceMatrix` + 12 B de
-color (1,9 M briznas ≈ 145 MB en CPU y otro tanto en GPU): por eso el tope por defecto es 1 M.
+color en GPU (1,9 M briznas ≈ 145 MB), y en CPU esos buffers más los arreglos del núcleo (medido:
+~370 MB de heap con 1,9 M briznas): por eso el tope por defecto es 1 M.
 
 ## Limitaciones
 
